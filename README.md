@@ -101,13 +101,22 @@ In Development, OpenAPI is mapped by the application and Scalar is available for
 
 The storefront is a separate Angular 21 project in `Frontend/Talabat.Web`. It uses the API for the catalog, account, basket, delivery options, Stripe payment intents, orders, and cache-key diagnostics. The frontend does not contain backend secrets.
 
-The local Compose file runs the API and storefront in separate containers. It reads the existing API User Secrets file read-only; no credentials are copied into the repository or frontend image. SQL Server and Redis remain in their existing containers.
+The Compose file brings up the whole stack: SQL Server, Redis, the API and the storefront. It reads four values from the environment, so create a `.env` file next to `compose.yaml` (it is git-ignored) or export them in your shell:
+
+```bash
+MSSQL_SA_PASSWORD=YOUR_STRONG_SQL_PASSWORD
+JWT_SECRET_KEY=YOUR_LONG_RANDOM_JWT_SECRET
+STRIPE_SECRET_KEY=sk_test_...          # optional
+STRIPE_PUBLISHABLE_KEY=pk_test_...     # optional
+```
+
+Then build and start:
 
 ```bash
 docker compose up --build -d
 ```
 
-Open `http://127.0.0.1:4200`. The Angular container proxies API and product-image requests to the API container. Both app containers use the Linux host network so they can reach the existing SQL Server and Redis containers through their loopback ports. The API User Secrets file must exist at the normal .NET Linux User Secrets location for this project.
+Open `http://127.0.0.1:4200`. The storefront container proxies `/api`, `/Images`, `/scalar` and `/openapi` to the API container, and the API reaches SQL Server and Redis over the Compose network. On the first start the API applies its EF Core migrations and seeds the catalog, so give it a minute before the catalog appears. The SQL Server data lives in the `talabat-sql-data` volume and survives `docker compose down`; delete the volume to start from an empty database.
 
 To run either project outside Docker, start the API on `http://127.0.0.1:5080`:
 
@@ -127,6 +136,14 @@ The Angular development proxy in `Frontend/Talabat.Web/proxy.conf.json` forwards
 ```bash
 docker compose down
 ```
+
+## Tests
+
+```bash
+dotnet test Backend/Talabat.sln
+```
+
+The `Backend/Talabat.Tests` project covers the parts of the backend that carry the most risk: order creation (empty basket, unknown delivery method, basket items whose product no longer exists, server-side price and subtotal calculation), the specification classes behind catalog filtering and pagination, and the order total calculation. The same command runs in CI after the build, so a failing test fails the badge.
 
 ## Architecture diagrams and VS Code
 
