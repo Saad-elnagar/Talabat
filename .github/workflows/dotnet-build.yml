@@ -28,3 +28,6 @@ jobs:
 
       - name: Build
         run: dotnet build "Backend/Talabat.sln" --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test "Backend/Talabat.sln" --configuration Release --no-build --verbosity normal
