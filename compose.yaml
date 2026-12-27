@@ -1,15 +1,56 @@
 services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: talabat-sql
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?set MSSQL_SA_PASSWORD}
+    ports:
+      - "1433:1433"
+    volumes:
+      - talabat-sql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    container_name: talabat-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   api:
     build:
       context: ./Backend
       dockerfile: Talabat.Api/Dockerfile
     container_name: talabat-api
-    network_mode: host
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://127.0.0.1:5080
-    volumes:
-      - ${HOME}/.microsoft/usersecrets/8a3385d6-5948-4def-951d-fa9ea1b6bca4/secrets.json:/root/.microsoft/usersecrets/8a3385d6-5948-4def-951d-fa9ea1b6bca4/secrets.json:ro
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=TalabatStore;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;"
+      ConnectionStrings__Identity: "Server=sqlserver,1433;Database=TalabatIdentity;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;"
+      ConnectionStrings__Redis: "redis:6379"
+      JwtSettings__SecretKey: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY}
+      JwtSettings__Issuer: SecureApi
+      JwtSettings__Audience: SecureApiUser
+      JwtSettings__DurationInMinutes: "60"
+      StripeSettings__Secretkey: ${STRIPE_SECRET_KEY:-}
+      StripeSettings__Publishablekey: ${STRIPE_PUBLISHABLE_KEY:-}
+    ports:
+      - "5080:8080"
     restart: unless-stopped
 
   storefront:
@@ -17,11 +58,15 @@ services:
       context: ./Frontend/Talabat.Web
       dockerfile: Dockerfile
     container_name: talabat-storefront
-    network_mode: host
-    environment:
-      API_UPSTREAM: ${TALABAT_API_UPSTREAM:-127.0.0.1:5080}
-      FRONTEND_BIND: ${TALABAT_FRONTEND_BIND:-127.0.0.1}
-      FRONTEND_PORT: ${TALABAT_FRONTEND_PORT:-4200}
     depends_on:
       - api
+    environment:
+      API_UPSTREAM: api:8080
+      FRONTEND_BIND: 0.0.0.0
+      FRONTEND_PORT: "4200"
+    ports:
+      - "4200:4200"
     restart: unless-stopped
+
+volumes:
+  talabat-sql-data:
